@@ -1,18 +1,38 @@
 # Troubleshooting
 
 Symptom → cause → fix, grounded in the paths that actually exist in the code.
-Start every investigation in the same two places:
+Start every investigation in the same two places.
+
+The operational log for today, which lives in a directory named for the local
+date the run started:
 
 ```powershell
-Get-Content 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Tail 200
+Get-Content "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Tail 200
 ```
+
+The audit log, which stays at the logs root and is not per-day:
 
 ```powershell
 Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.audit.log' -Pattern '_FAILED|_SKIPPED|_DEFERRED'
 ```
 
-There is no verbose flag; the default output already includes a line per account
-evaluated with its ages and the keep/delete reason.
+Substitute the date to look at an earlier day; day directories are kept for 30
+days and then deleted whole. To search the whole retained window at once, glob
+the day directories:
+
+```powershell
+Get-ChildItem 'C:\ProgramData\ManagedUsers\logs\*\manageusers.log' |
+    Select-String -Pattern 'ERROR'
+```
+
+Every entry also exists in machine-readable form in `events.jsonl` beside the
+day's log — useful when you want to filter by level or pull one invocation out of
+a day that ran on a schedule. See [Logging and Auditing](Logging-and-Auditing)
+for the record shape.
+
+There is no verbose flag, no `--debug`, and no log-level setting; the default
+output already includes a line per account evaluated with its ages and the
+keep/delete reason.
 
 ---
 
@@ -21,7 +41,7 @@ evaluated with its ages and the keep/delete reason.
 **Check the resolved policy first.**
 
 ```powershell
-Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'Deletion policy:|Rule .* matched|No rule matched'
+Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'Deletion policy:|Rule .* matched|No rule matched'
 ```
 
 | Cause | Evidence | Fix |
@@ -220,7 +240,7 @@ Get-ChildItem 'C:\$Recycle.Bin' -Force -Directory |
 |---|---|---|
 | `2` | `Another instance of ManageUsers is already running.` — the `Global\ManageUsers` mutex is held | Wait for the other run; check for an earlier task instance that is stuck on a slow profile delete |
 | `1` | Unhandled exception; message and stack trace are in the log at `ERROR` | Read the trace. The usual causes are an unreadable config path or a registry access failure early in the run |
-| `1`, with no log entries | Invalid command line, or the log directory could not be created | Check the arguments, and that `C:\ProgramData\ManagedUsers\logs` is creatable |
+| `1`, with no log entries | Invalid command line, or the log directory could not be created | Check the arguments, and that `C:\ProgramData\ManagedUsers\logs` and today's `<yyyy-MM-dd>` subdirectory under it are creatable |
 
 ---
 
@@ -246,7 +266,7 @@ Work through these in order:
 Confirm which of these applies:
 
 ```powershell
-Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'Exclusions loaded|Skipping excluded user|Failed to parse Config'
+Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'Exclusions loaded|Skipping excluded user|Failed to parse Config'
 ```
 
 ---

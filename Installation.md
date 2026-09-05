@@ -137,9 +137,15 @@ an upgrade: `Config.yaml`, `Sessions.yaml` and the logs all survive, and
 
 One migration happens automatically on the first run of a current build: logs
 from the old location (`C:\ProgramData\Management\Logs\ManageUsers.log` and
-`ManageUsers.audit.log`, plus their rotated generations) are moved into
+`ManageUsers.audit.log`, plus their rotated generations) are moved to the root of
 `C:\ProgramData\ManagedUsers\logs`. It is best-effort; a failure leaves the old
 files in place and logging starts fresh at the new path.
+
+Note that the migrated operational log lands flat at that root rather than in a
+day directory, and is therefore swept by the 30-day retention rule along with the
+other loose files there. The audit log is exempt from that sweep. New operational
+output goes to `C:\ProgramData\ManagedUsers\logs\<yyyy-MM-dd>\manageusers.log`
+with `events.jsonl` beside it — see [Logging and Auditing](Logging-and-Auditing).
 
 ## Uninstall
 

@@ -147,13 +147,13 @@ Two checks, both cheap.
 Confirm the effective exclusion count and the console user in the log:
 
 ```powershell
-Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'Exclusions loaded|Console user detected|Administrator protection'
+Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'Exclusions loaded|Console user detected|Administrator protection'
 ```
 
 Confirm each specific account was skipped rather than evaluated:
 
 ```powershell
-Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'Skipping excluded user: svc-backup'
+Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'Skipping excluded user: svc-backup'
 ```
 
 An excluded account produces `Skipping excluded user: <name>`. A protected admin

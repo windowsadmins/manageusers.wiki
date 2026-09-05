@@ -14,7 +14,9 @@ Install the binary but do **not** register the scheduled task yet. The MSI's
 postinstall deliberately does not create the task; it verifies the binary, creates
 `C:\ProgramData\Management\ManageUsers` and `C:\ProgramData\ManagedUsers\logs`,
 and seeds `Sessions.yaml` if it is missing. Scheduling is a separate, deliberate
-step ([Scheduling](Scheduling)).
+step ([Scheduling](Scheduling)). The postinstall creates only the logs root; the
+`<yyyy-MM-dd>` day directory the operational log lives in is created by the first
+run, so an empty logs directory after install is expected.
 
 ```powershell
 msiexec /i ManageUsers-x64-<version>.msi /qn
@@ -135,7 +137,7 @@ What to look for:
 Cross-check against the operational log for the guards:
 
 ```powershell
-Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'Exclusions loaded|Administrator protection|Console user detected|No rule matched|Rule .* matched|Orphaned user'
+Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'Exclusions loaded|Administrator protection|Console user detected|No rule matched|Rule .* matched|Orphaned user'
 ```
 
 The line `Orphaned user (no profile): <name>` is your warning that pass 2 has a

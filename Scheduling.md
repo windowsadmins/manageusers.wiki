@@ -115,7 +115,7 @@ rather than your policy:
 
 ```powershell
 Invoke-Command -ComputerName (Get-Content .\devices.txt) -ScriptBlock {
-    Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'using built-in defaults' |
+    Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'using built-in defaults' |
         Select-Object -Last 1
 }
 ```

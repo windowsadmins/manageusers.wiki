@@ -157,6 +157,33 @@ a device where every profile delete is failing on locked files still exits `0`.
 Watch the audit log for `_FAILED` actions, not just the task result. See
 [Logging and Auditing](Logging-and-Auditing).
 
+### Where is the log file? It used to be one flat file.
+
+Operational output now goes into a per-day directory:
+`C:\ProgramData\ManagedUsers\logs\<yyyy-MM-dd>\manageusers.log`, with a
+structured `events.jsonl` beside it carrying the same entries one JSON object per
+line. The audit log did not move — it is still
+`C:\ProgramData\ManagedUsers\logs\manageusers.audit.log` at the root, because it
+has to outlive the day directories. There is no fallback to the old flat path;
+if you have a monitoring rule pinned to it, repoint it. Details in
+[Logging and Auditing](Logging-and-Auditing).
+
+### How long are logs kept?
+
+Day directories are deleted whole once they are more than 30 days old, checked at
+the start of every run. Within a day, `manageusers.log` rotates at 10 MB keeping
+five generations; `events.jsonl` is not size-rotated and grows until its day
+directory ages out. The audit log is exempt from the age sweep entirely and is
+capped only by the same 10 MB / five-generation rotation, so it is the only file
+that can hold years of history.
+
+### How do I turn up logging when something is wrong?
+
+You cannot, and you do not need to. There is no `--verbose`, no `--debug` and no
+log-level config key; every account evaluated is already logged with its
+timestamps and the reason it was kept or deleted. If a run is confusing, run it
+with `--simulate` and read the decisions rather than looking for hidden output.
+
 ### Where do I start?
 
 [Safe Deployment](Safe-Deployment). Then [Exclusions](Exclusions). Then a dry

@@ -20,7 +20,12 @@ Paths derive from `Environment.SpecialFolder.CommonApplicationData` and
 | Management root | `C:\ProgramData\Management` |
 | Config directory | `C:\ProgramData\Management\ManageUsers` |
 | Install directory | `C:\Program Files\sbin` |
-| Log directory | `C:\ProgramData\ManagedUsers\logs` |
+| Log directory | `C:\ProgramData\ManagedUsers\logs` (operational log and event stream in a `<yyyy-MM-dd>` subdirectory per day) |
+| Log retention | 30 days for day directories; the audit log at the logs root is exempt |
+
+These are compiled in. Nothing about logging is configurable — there is no key
+for the log directory, the retention window, the rotation size or the log level
+in any config file, and no environment variable is read for them.
 
 YAML is parsed with YamlDotNet using a null naming convention — **keys must be
 spelled exactly as documented**, no case or separator conversion is applied — and

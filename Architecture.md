@@ -17,7 +17,7 @@ disk in `%ProgramData%`.
 | `UserDeletionService` | `Services/UserDeletionService.cs` | Account and profile destruction, deferral, verification |
 | `RecycleBinService` | `Services/RecycleBinService.cs` | Per-SID recycle-bin clearing and the orphan sweep |
 | `RepairService` | `Services/RepairService.cs` | Profile-state warnings; login-screen hide list |
-| `LogService` | `Services/LogService.cs` | Operational + audit logging, rotation, legacy log migration |
+| `LogService` | `Services/LogService.cs` | Day-directory operational log, structured event stream, audit log, retention, rotation, legacy log migration |
 
 Models under `Models/` are plain YamlDotNet-annotated DTOs plus `AppConstants`,
 which holds every path and the built-in exclusion set.
@@ -27,7 +27,7 @@ which holds every path and the built-in exclusion set.
 ```mermaid
 flowchart TD
     A[Mutex Global\ManageUsers] -->|already held| Z[exit 2]
-    A --> B[LogService: migrate legacy logs, rotate]
+    A --> B[LogService: open day directory,<br/>prune past 30 days, migrate legacy logs, rotate]
     B --> C[Load Config.yaml]
     C --> D[Load Sessions.yaml + Inventory.yaml]
     D --> E[Merge exclusions:<br/>built-in + config + sessions + console user]
@@ -113,9 +113,14 @@ The cost of that resilience is that a partially-deleted profile is possible;
 | `C:\ProgramData\Management\ManageUsers\Config.yaml` | you / config management | Policy |
 | `C:\ProgramData\Management\ManageUsers\Sessions.yaml` | tool + you | Local exclusions, deferred deletions |
 | `C:\ProgramData\Management\Inventory.yaml` | enrolment system | Device facts (read-only to this tool) |
-| `C:\ProgramData\ManagedUsers\logs\manageusers.log` | tool | Operational log, rotated at 10 MB, 5 generations |
-| `C:\ProgramData\ManagedUsers\logs\manageusers.audit.log` | tool | Append-only decision/outcome log, same rotation |
-| `C:\ProgramData\Management\Logs\ManageUsers*.log` | earlier releases | Migrated once into the new location on first run of a current build |
+| `C:\ProgramData\ManagedUsers\logs\<yyyy-MM-dd>\manageusers.log` | tool | That day's operational log, rotated at 10 MB, 5 generations |
+| `C:\ProgramData\ManagedUsers\logs\<yyyy-MM-dd>\events.jsonl` | tool | The same entries structured, one JSON object per line, not size-rotated |
+| `C:\ProgramData\ManagedUsers\logs\manageusers.audit.log` | tool | Append-only decision/outcome log, size-rotated, exempt from the 30-day sweep |
+| `C:\ProgramData\Management\Logs\ManageUsers*.log` | earlier releases | Migrated once to the logs root on first run of a current build |
+
+Day directories older than 30 days are deleted whole at the start of every run,
+along with any loose files left at the logs root. The audit log is the one thing
+that persists indefinitely — see [Logging and Auditing](Logging-and-Auditing).
 
 The only mutable runtime state is `Sessions.yaml` (`DeferredDeletes`) and the
 logs. There is no cache, no watermark file, and no memory of previous runs beyond
@@ -125,9 +130,9 @@ those — every run re-derives everything from the live system.
 
 A single global mutex (`Global\ManageUsers`) makes concurrent runs impossible
 machine-wide; a second instance exits `2` immediately. Within a run everything is
-single-threaded. The logger serializes writes under one lock, and audit lines are
-written to both files inside a single lock acquisition so they cannot interleave
-out of order.
+single-threaded. The logger serializes writes under one lock, and an audit line's
+write to the audit log, the day's operational log and `events.jsonl` all happen
+inside a single lock acquisition so they cannot interleave out of order.
 
 ## Failure philosophy
 

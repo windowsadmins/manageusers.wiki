@@ -110,6 +110,13 @@ Every log line is mirrored to stdout in the same format used in the log file:
 Output encoding is set to UTF-8. Redirecting stdout captures the same content as
 the operational log, minus rotation.
 
+There is no flag that changes how much is logged — no `--verbose`, no `--debug`,
+no `--log-level`. Every account evaluated is reported with its ages and reason
+regardless. The same run also appends to
+`C:\ProgramData\ManagedUsers\logs\<yyyy-MM-dd>\manageusers.log` and to the
+`events.jsonl` structured stream beside it; see
+[Logging and Auditing](Logging-and-Auditing).
+
 ## Behaviour worth knowing at the command line
 
 - **Force is device-wide, not per-account.** There is no way to force the

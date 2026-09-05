@@ -1,37 +1,146 @@
 # Logging and Auditing
 
-Two log files, both plain text, both in `C:\ProgramData\ManagedUsers\logs`.
+Everything lives under `C:\ProgramData\ManagedUsers\logs`. Operational output
+goes into a **day directory** named for the local date the run started; the audit
+log stays at the root, outside the day directories.
 
-| File | Contents |
+```text
+C:\ProgramData\ManagedUsers\logs\
+├── 2026-09-01\
+│   ├── manageusers.log
+│   └── events.jsonl
+├── 2026-09-02\
+│   ├── manageusers.log
+│   └── events.jsonl
+├── manageusers.audit.log
+└── manageusers.audit.log.1
+```
+
+| Path | Contents |
 |---|---|
-| `manageusers.log` | Everything — every evaluation, every skip, every warning, plus a mirror of every audit entry |
+| `<yyyy-MM-dd>\manageusers.log` | Everything that day — every evaluation, every skip, every warning, plus a mirror of every audit entry |
+| `<yyyy-MM-dd>\events.jsonl` | The same entries, structured, one JSON object per line |
 | `manageusers.audit.log` | Only deletion decisions and outcomes. This is the file you keep. |
 
-Every audit entry is written to **both** files. The audit log exists so that
-"which accounts were deleted, when, and why" survives after the noisier
-operational log has rotated away.
+The day directory is the tool's unit of session. ManageUsers runs far too often
+to justify a directory per invocation, so every run on a given local date appends
+to that date's pair of files; each structured record carries the process id and a
+per-invocation id so one run can still be picked out of a shared day. This is the
+layout the sibling managed tools share, so a day directory can hold more than one
+tool's output.
+
+Every audit entry is written to **both** the audit log and the day's operational
+log (and therefore also to `events.jsonl`). The audit log sits at the root
+because it must outlive the day directories: "which accounts were deleted, when,
+and why" has to stay answerable long after that day's operational log has been
+swept.
 
 ## Line format
+
+The human-readable log line is unchanged:
 
 ```text
 [yyyy-MM-dd HH:mm:ss] LEVEL message
 ```
 
-Local machine time, no timezone offset, level left-padded to five characters.
+Local machine time, no timezone offset, level left-aligned to five characters.
 
 ```text
-[2026-02-27 03:00:04] INFO  ManageUsers starting
-[2026-02-27 03:00:05] WARN  Could not resolve SID for olduser — skipping
-[2026-02-27 03:00:09] ERROR Verification failed — user student2 may not be fully deleted
+[2026-09-02 03:00:04] INFO  ManageUsers starting
+[2026-09-02 03:00:05] WARN  Could not resolve SID for olduser — skipping
+[2026-09-02 03:00:09] ERROR Verification failed — user student2 may not be fully deleted
 ```
 
 Levels are `INFO`, `WARN` and `ERROR`. Audit entries are always written at
 `INFO`, with the message shaped as `ACTION | key=value key=value`.
 
-There is **no verbosity switch**. The tool logs every account it evaluates and
-its reason for keeping or deleting it, at all times.
+## The structured event stream
 
-## Rotation
+`events.jsonl` carries one JSON object per line — no wrapping array, no pretty
+printing — written for every line that reaches the operational log. All seven
+fields are always present, all seven values are strings, and the field order is
+fixed:
+
+| Field | Value |
+|---|---|
+| `timestamp` | Local time as `yyyy-MM-ddTHH:mm:ss.fffzzz`, including the UTC offset |
+| `level` | `INFO`, `WARN` or `ERROR` — the same token as the text line |
+| `event_type` | `error` when the level is `ERROR`, otherwise `message` |
+| `tool` | Always `manageusers`, so a shared day directory stays attributable |
+| `pid` | The process id of the run that wrote the record |
+| `invocation_id` | A GUID generated once per process; groups every record from one run |
+| `message` | The message text, without the `[timestamp] LEVEL` prefix |
+
+There is no `error` or stack-trace field: an unhandled exception is formatted
+into `message` like any other text, at `ERROR`.
+
+Three consecutive records from one run, exactly as emitted:
+
+```json
+{"timestamp":"2026-09-02T03:00:04.117-07:00","level":"INFO","event_type":"message","tool":"manageusers","pid":"7284","invocation_id":"9f2c1a54-6b0e-4d3a-8c11-71d0f9a5e2b3","message":"RUN_START | mode=live force=False usage=Shared policy=Policy(Duration=28d, Strategy=LoginAndCreation, ForceTermDeletion=False) endOfTerm=False"}
+{"timestamp":"2026-09-02T03:00:05.402-07:00","level":"WARN","event_type":"message","tool":"manageusers","pid":"7284","invocation_id":"9f2c1a54-6b0e-4d3a-8c11-71d0f9a5e2b3","message":"Could not resolve SID for olduser — skipping"}
+{"timestamp":"2026-09-02T03:00:09.980-07:00","level":"ERROR","event_type":"error","tool":"manageusers","pid":"7284","invocation_id":"9f2c1a54-6b0e-4d3a-8c11-71d0f9a5e2b3","message":"Verification failed — user student2 may not be fully deleted"}
+```
+
+Records are serialized by hand rather than through a JSON library, so the escape
+set is deliberately narrow: `"`, `\`, newline, carriage return, tab, and any
+other control character as `\uXXXX`. Non-ASCII text passes through unescaped.
+Windows paths therefore appear with doubled backslashes:
+`"message":"RECYCLE_BIN_REMOVED | owner=student2 sid=S-1-5-21-… path=C:\\$Recycle.Bin\\S-1-5-21-… bytes=41231872"`.
+
+Writing a structured record is best-effort. If it fails, the run continues and
+the text log still has the entry — the stream is a convenience, never a failure
+mode. Treat `manageusers.log` as authoritative when the two disagree.
+
+Read a day's errors back out with `ConvertFrom-Json`:
+
+```powershell
+Get-Content 'C:\ProgramData\ManagedUsers\logs\2026-09-02\events.jsonl' |
+    ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object level -eq 'ERROR' |
+    Select-Object timestamp, invocation_id, message
+```
+
+Isolate a single run once you have an `invocation_id`:
+
+```powershell
+Get-Content 'C:\ProgramData\ManagedUsers\logs\2026-09-02\events.jsonl' |
+    ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object invocation_id -eq '9f2c1a54-6b0e-4d3a-8c11-71d0f9a5e2b3'
+```
+
+## Verbosity
+
+There is **no verbosity switch** — no `--verbose`, no `--debug`, no log-level
+setting in `Config.yaml` or the environment. The tool logs every account it
+evaluates and its reason for keeping or deleting it, at all times, and no level
+below `INFO` is ever emitted. The only lever on *what* gets logged is
+[`--simulate`](CLI-Reference), which adds the `_SIMULATED` audit actions in place
+of the destructive ones.
+
+Every log line is also mirrored to stdout, coloured by level, so running the
+binary interactively gives you the full operational log live.
+
+## Retention and rotation
+
+Two independent mechanisms, applied at process start.
+
+**Age, for day directories.** Every run first sweeps the logs root. Any
+subdirectory whose name parses as a `yyyy-MM-dd` date older than **30 days**
+before today is deleted whole, `events.jsonl` and all. Directories whose names
+are not dates are left alone.
+
+The same age rule is then applied to loose files sitting at the logs root — the
+residue of the flat layout this replaced, including a log migrated up from an
+even older location. Anything at the root whose name begins with
+`manageusers.audit.log` is exempt, which covers the audit log and every rotated
+generation of it.
+
+The sweep is entirely best-effort: a file held open or an access denial is
+stepped over, and retention never stops a run.
+
+**Size, for the two `.log` files.** Rotation is unchanged and applies to the
+day's `manageusers.log` and to `manageusers.audit.log`:
 
 | Property | Value |
 |---|---|
@@ -40,18 +149,32 @@ its reason for keeping or deleting it, at all times.
 | Scheme | `.N` shifts to `.N+1`, oldest dropped, current file becomes `.1` |
 | On rotation failure | Logging continues by appending to the oversized file |
 
-Both files rotate independently under the same rules. Retention is size-based
-only — nothing is discarded by age. A device that deletes a handful of accounts a
-week will hold years of audit history; a device thrashing with warnings will not.
-If audit history matters to you, ship the audit log off the device.
+`events.jsonl` is **not** size-rotated. It only ever grows until its day
+directory ages out, so a device in a warning loop can leave a large file behind
+for up to 30 days.
+
+The net effect: operational history is capped at 30 days, while audit history is
+capped only by size. A device that deletes a handful of accounts a week will hold
+years of audit history; a device thrashing with warnings will push it out. If
+audit history matters to you, ship the audit log off the device.
 
 ## Legacy log migration
 
 Earlier releases wrote to `C:\ProgramData\Management\Logs\ManageUsers.log` and
 `ManageUsers.audit.log`. On the first run of a current build, if the new file
 does not exist and the old one does, the old file and its rotated generations are
-**moved** to the new location. The migration is best-effort; a failure leaves the
-old files alone and starts fresh at the new path.
+**moved** across:
+
+| From | To |
+|---|---|
+| `Management\Logs\ManageUsers.log` | `ManagedUsers\logs\manageusers.log` — the logs root, not a day directory |
+| `Management\Logs\ManageUsers.audit.log` | `ManagedUsers\logs\manageusers.audit.log` |
+
+The migrated operational log deliberately lands flat at the root, where it is
+readable for a while and then ages out with the other loose files under the same
+30-day rule. It is never merged into a day directory. The migration is
+best-effort; a failure leaves the old files alone and starts fresh at the new
+path.
 
 ## Audit action catalogue
 
@@ -142,7 +265,7 @@ Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.audit.log' -Pa
 Confirm the guards were in force on the last run:
 
 ```powershell
-Select-String -Path 'C:\ProgramData\ManagedUsers\logs\manageusers.log' -Pattern 'Exclusions loaded|Administrator protection|Console user detected'
+Select-String -Path "C:\ProgramData\ManagedUsers\logs\$(Get-Date -Format yyyy-MM-dd)\manageusers.log" -Pattern 'Exclusions loaded|Administrator protection|Console user detected'
 ```
 
 Fleet-wide collection, adjusted for however you reach your devices:
@@ -178,6 +301,18 @@ loop can push real history out of the retained generations. A daily collection o
 the last `RUN_SUMMARY` per device is enough for reporting; a full copy of
 `manageusers.audit.log*` is what you want when someone asks where their files
 went.
+
+The operational side is a harder deadline: day directories are deleted after 30
+days, so anything you want to correlate later — the `events.jsonl` records behind
+a deletion, the config warnings from a run six weeks ago — has to be collected
+inside that window. Shipping `events.jsonl` is the cheaper option if you have
+somewhere to put it, since it needs no line parsing:
+
+```powershell
+$day = Get-Date -Format yyyy-MM-dd
+Copy-Item "C:\ProgramData\ManagedUsers\logs\$day" `
+    -Destination "\\fileserver\share\manageusers\$env:COMPUTERNAME\$day" -Recurse -Force
+```
 
 ## See also
 
